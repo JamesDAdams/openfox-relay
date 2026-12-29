@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d1117" />
+    <title>OpenFox Relay</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main>
+      <section id="insecureNotice" style="display: none">
+        <h1 data-i18n="insecureTitle">HTTPS required</h1>
+        <p class="muted" data-i18n="insecureBody">
+          This page must be opened over HTTPS (or from localhost): the browser's WebCrypto API, which
+          performs all local encryption, is unavailable on plain HTTP.
+        </p>
+      </section>
+
+      <section id="pairSection" style="display: none">
+        <h1 data-i18n="pairTitle">Pair this phone</h1>
+        <p class="muted" data-i18n="pairIntro">
+          Everything is decrypted locally. The relay only stores ciphertext and never sees your data.
+        </p>
+        <label for="relayUrl" data-i18n="relayUrl">Relay URL</label>
+        <input id="relayUrl" type="url" placeholder="https://relay.example.com" autocomplete="off" />
+        <label for="installId" data-i18n="installId">Installation ID</label>
+        <input id="installId" type="text" placeholder="shown in OpenFox" autocomplete="off" spellcheck="false" />
+        <label for="pairCode" data-i18n="pairCode">Pairing code</label>
+        <input
+          id="pairCode"
+          type="text"
+          placeholder="8 characters"
+          autocomplete="off"
+          spellcheck="false"
+          autocapitalize="characters"
+        />
+        <button id="pairButton" type="button" data-i18n="pairAction">Pair</button>
+        <p id="pairStatus" class="muted"></p>
+      </section>
+
+      <section id="feedSection" style="display: none">
+        <header>
+          <p id="pairInfo" class="muted"></p>
+          <p id="pollStatus" class="muted"></p>
+          <label class="inline"><input id="showAll" type="checkbox" /> <span data-i18n="showAll">Full conversation</span></label>
+          <button id="notifyButton" type="button" class="ghost">Enable notifications</button>
+          <button id="forgetButton" type="button" class="ghost" data-i18n="forget">Erase this phone</button>
+        </header>
+        <div id="feed"></div>
+      </section>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
