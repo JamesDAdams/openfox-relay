@@ -133,8 +133,8 @@ the device has not polled for 2+ minutes.
 ## Phone UI
 
 - **Burger menu** (top-left): the conversation list (all conversations + one entry per
-  OpenFox session, with its project chip and pending count). Settings sits **pinned at
-  the bottom** of the drawer — enable notifications, send a test notification, erase this
+  OpenFox session, with its project chip and pending count), then the build number.
+  Settings sits **pinned at the bottom** of the drawer — enable notifications, send a test notification, erase this
   phone, installation id and relay status.
 - **Default page** ("All conversations"): every pending request from all conversations,
   newest first — questions, permission requests and workflow steps only. Each card shows
@@ -147,6 +147,15 @@ the device has not polled for 2+ minutes.
 - Conversation mode is configured on the OpenFox side (plugin setting "Forwarding mode"),
   and only affects what is stored/visible in a conversation — never what triggers a
   notification (always question/permission/workflow).
+
+## Caching & updates
+
+The shell (`index.html`) and `sw.js` are served `no-store` with `cdn-cache-control:
+no-store` so a CDN in front of the relay (Cloudflare…) cannot pin an old version. Asset
+URLs carry a content hash (`app.js?v=<hash>`, `styles.css?v=<hash>`) and the build id
+lives in `<meta name="build">` + `build.json`. The app checks `build.json` every 30 s and
+reloads itself when a newer build is deployed; the build id is shown at the bottom of the
+burger menu.
 
 ## Limitations
 

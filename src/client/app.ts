@@ -111,6 +111,8 @@ const STRINGS = {
     en: 'Not registered yet — tap "Enable notifications" first.',
     fr: 'Pas encore enregistré — appuyez d’abord sur « Activer les notifications ».',
   },
+  buildLine: { en: 'Build %s', fr: 'Build %s' },
+  updateAvailable: { en: 'New version available — reloading…', fr: 'Nouvelle version disponible — rechargement…' },
 } as const
 
 type StringKey = keyof typeof STRINGS
@@ -334,7 +336,11 @@ let clockTimer: number | undefined
 function startPolling(): void {
   if (pollTimer) window.clearInterval(pollTimer)
   pollTimer = window.setInterval(() => void poll(), 3000)
-  if (!clockTimer) clockTimer = window.setInterval(updatePollStatus, 5000)
+  if (!clockTimer)
+    clockTimer = window.setInterval(() => {
+      updatePollStatus()
+      void checkForNewBuild()
+    }, 30_000)
   void poll()
 }
 
@@ -762,13 +768,34 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   return out
 }
 
+const MY_BUILD = document.querySelector<HTMLMetaElement>('meta[name="build"]')?.content ?? ''
+
+/** Compare our build stamp with the server's: reload when a newer one is deployed. */
+async function checkForNewBuild(): Promise<void> {
+  if (!MY_BUILD) return
+  try {
+    const response = await fetch(`build.json?t=${Date.now()}`, { cache: 'no-store' })
+    if (!response.ok) return
+    const data = (await response.json()) as { build?: string }
+    if (data.build && data.build !== MY_BUILD) {
+      toast(t('updateAvailable'))
+      window.setTimeout(() => location.reload(), 800)
+    }
+  } catch {
+    // offline: try again on the next poll
+  }
+}
+
 function setNotifyStatus(text: string): void {
   $('notifyStatus').textContent = text
 }
 
 async function registerPush(): Promise<void> {
   if (!state) throw new Error('not paired')
-  const registration = await navigator.serviceWorker.register('sw.js', { scope: './' })
+  const registration = await navigator.serviceWorker.register('sw.js', {
+    scope: './',
+    updateViaCache: 'none',
+  })
   const vapid = await api<{ publicKey: string }>('/v1/vapid', {}, { auth: false })
   const key = base64UrlToBytes(vapid.publicKey)
   let subscription = await registration.pushManager.getSubscription()
@@ -862,6 +889,7 @@ function render(): void {
   $('app').style.display = secure && paired ? 'block' : 'none'
   if (!paired || !state) return
   $('pairInfo').textContent = t('installLine', state.installId)
+  if (MY_BUILD) $('buildInfo').textContent = t('buildLine', MY_BUILD)
   const notifyButton = $<HTMLButtonElement>('notifyButton')
   const support = pushSupport()
   notifyButton.style.display = support === 'unsupported' ? 'none' : ''

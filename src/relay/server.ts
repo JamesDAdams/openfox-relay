@@ -138,7 +138,17 @@ export function createRelayServer(options: RelayServerOptions): Server {
     }
     try {
       const content = await readFile(target)
-      res.writeHead(200, { 'content-type': contentTypeFor(target), 'cache-control': 'no-cache' })
+      const isHtml = target.endsWith('.html')
+      const isServiceWorker = target.endsWith('sw.js')
+      // The phone must always revalidate the shell and the service worker:
+      // index.html carries the hashed asset URLs and sw.js drives the updates.
+      // Intermediate caches (Cloudflare in front of the relay) are told not to
+      // store them at all, otherwise they rewrite our headers to max-age=4h.
+      res.writeHead(200, {
+        'content-type': contentTypeFor(target),
+        'cache-control': isHtml || isServiceWorker ? 'no-store, no-cache, must-revalidate' : 'no-cache',
+        ...(isHtml || isServiceWorker ? { 'cdn-cache-control': 'no-store', 'cloudflare-cdn-cache-control': 'no-store' } : {}),
+      })
       res.end(content)
     } catch {
       json(res, 404, { error: 'not found' })

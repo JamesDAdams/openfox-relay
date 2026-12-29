@@ -1,3 +1,6 @@
+/* Replaced at build time by scripts/stamp-pwa.mjs so every deploy is a byte change. */
+const BUILD = 'dev'
+
 self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))

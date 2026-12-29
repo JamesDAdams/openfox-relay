@@ -29,7 +29,7 @@
     "timeoutMs": 15000
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/stamp-pwa.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "relay": "node dist/relay/server.js"

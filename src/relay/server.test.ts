@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -239,6 +239,29 @@ describe('relay server', () => {
     }
     expect(statuses.slice(0, 2)).not.toContain(429)
     expect(statuses[2]).toBe(429)
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+
+  it('never lets an intermediate cache keep the shell or the service worker', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-pwa-'))
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><meta name="build" content="abc">')
+    writeFileSync(join(dir, 'sw.js'), 'self.addEventListener("install", () => {})')
+    writeFileSync(join(dir, 'app.js'), 'console.log(1)')
+    const server = createRelayServer({ store: new RelayStore(), publicDir: dir })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('no port')
+    const base = `http://127.0.0.1:${address.port}`
+
+    for (const path of ['/', '/index.html', '/sw.js']) {
+      const response = await fetch(`${base}${path}`)
+      expect(response.headers.get('cache-control')).toContain('no-store')
+      expect(response.headers.get('cdn-cache-control')).toBe('no-store')
+      expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
+    }
+    const asset = await fetch(`${base}/app.js`)
+    expect(asset.headers.get('cache-control')).toBe('no-cache')
+
     await new Promise<void>((resolve) => server.close(() => resolve()))
   })
 

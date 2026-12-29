@@ -21,6 +21,10 @@ relay only stores ciphertext.
   subscription flow in `src/client/app.ts` (`subscribeToPush`, `ensurePushSubscription`).
 - **Phone UI** → `src/client/app.ts` (logic, strings) + `src/pwa/` (shell, CSS, manifest,
   service worker, PNG icons + JetBrains Mono font copied from the OpenFox web build).
+  `scripts/stamp-pwa.mjs` runs after `tsup` on every build: it hashes `app.js`/`styles.css`
+  into the asset URLs, writes `<meta name="build">` + `build.json` and stamps the `BUILD`
+  constant in `sw.js` so every deploy is a byte change. Never hardcode an asset URL
+  without its `?v=` hash.
   OpenFox look: tokens in `src/pwa/styles.css` mirror `openfox/web/src/styles/theme.css`.
   Layout: burger drawer (session list + settings) over a default page listing every
   pending card, each tagged with its project chip (`projectName` from the payload).
