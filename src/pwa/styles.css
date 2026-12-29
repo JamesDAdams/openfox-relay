@@ -62,6 +62,8 @@
 html,
 body {
   height: 100%;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 body {
@@ -278,7 +280,8 @@ button:focus-visible {
   bottom: 0;
   z-index: 30;
   width: min(84vw, 320px);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   padding: calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-right: 1px solid var(--border);
@@ -290,8 +293,15 @@ button:focus-visible {
   transform: translateX(0);
 }
 
+.drawer-section:first-child {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .drawer-section + .drawer-section {
-  margin-top: 20px;
+  flex: 0 0 auto;
+  margin-top: 12px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
@@ -371,6 +381,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .card {
@@ -378,6 +389,22 @@ button:focus-visible {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
+  min-width: 0;
+  max-width: 100%;
+  /* swipe-to-dismiss */
+  position: relative;
+  touch-action: pan-y;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+  will-change: transform;
+}
+
+.card.swiping {
+  transition: none;
+}
+
+.card.dismissing {
+  transform: translateX(-110%);
+  opacity: 0;
 }
 
 .card-head {
@@ -447,10 +474,13 @@ button:focus-visible {
   display: flex;
   gap: 8px;
   margin-top: 10px;
+  min-width: 0;
 }
 
 .answer-input input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
   font-size: 15px;
 }
 

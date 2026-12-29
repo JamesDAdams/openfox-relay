@@ -110,10 +110,12 @@ while the phone is locked:
   subscription to `POST /v1/:installId/push` (device token required). `DELETE` the same
   route to forget it. The menu also has **Send test notification**, which pushes on
   demand and shows the real failure reason (e.g. Apple `403 BadJwtToken`).
-- Whenever the plugin writes to the outbox, the relay sends a **content-free wake-up
-  push** (`{type:'openfox-relay', installId}`). Nothing sensitive goes through FCM/APNs:
-  the notification says "Nouvelle demande en attente", and the app decrypts the real
-  payload from the relay when it opens.
+- The relay sends a **content-free wake-up push** (`{type:'openfox-relay', installId}`)
+  only when the plugin queues a prompt that needs an answer — question, permission
+  request or workflow step. Chat messages, resolved notices and session announcements
+  stay silent (even in Full conversation mode). Nothing sensitive goes through
+  FCM/APNs: the notification says "Nouvelle demande en attente", and the app decrypts
+  the real payload from the relay when it opens.
 - The relay drops a subscription automatically when the push service answers 404/410;
   `sw.js` re-registers the subscription on `pushsubscriptionchange` (Safari rotates it),
   and the app refreshes it on every launch.
@@ -131,14 +133,20 @@ the device has not polled for 2+ minutes.
 ## Phone UI
 
 - **Burger menu** (top-left): the conversation list (all conversations + one entry per
-  OpenFox session, with its project chip and pending count), plus Settings — enable
-  notifications, send a test notification, erase this phone, installation id and relay
-  status.
-- **Default page**: every pending request from all conversations, newest first. Each card
-  shows its kind, the **project** it comes from and the session title.
-- Conversation mode is configured on the OpenFox side (plugin setting "Forwarding mode");
-  the phone always shows questions, confirmations and workflow steps, and assistant text
-  when the plugin forwards it.
+  OpenFox session, with its project chip and pending count). Settings sits **pinned at
+  the bottom** of the drawer — enable notifications, send a test notification, erase this
+  phone, installation id and relay status.
+- **Default page** ("All conversations"): every pending request from all conversations,
+  newest first — questions, permission requests and workflow steps only. Each card shows
+  its kind, the **project** it comes from and the session title. **Swipe a card left** to
+  remove it from the page; the removal is remembered in `localStorage`
+  (`openfox-relay-dismissed`).
+- **Conversation view** (pick a session in the drawer): the same cards for that
+  conversation, plus the assistant text messages when the plugin forwards them (Full
+  conversation mode).
+- Conversation mode is configured on the OpenFox side (plugin setting "Forwarding mode"),
+  and only affects what is stored/visible in a conversation — never what triggers a
+  notification (always question/permission/workflow).
 
 ## Limitations
 

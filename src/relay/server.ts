@@ -19,6 +19,8 @@ export interface RelayServerOptions {
 }
 
 const MAX_ID_LENGTH = 128
+/** Only prompts that need an answer wake the phone; chat/resolved/session stay silent. */
+const PUSH_KINDS = new Set(['question', 'confirmation', 'workflow'])
 const DEFAULT_PAIR_ATTEMPTS_PER_MINUTE = 30
 const DEFAULT_REGISTER_ATTEMPTS_PER_MINUTE = 60
 
@@ -287,7 +289,7 @@ export function createRelayServer(options: RelayServerOptions): Server {
         ct,
       }
       if (!store.push(box, installId, envelope)) return json(res, 404, { error: 'unknown installation' })
-      if (box === 'outbox' && auth.role === 'plugin') {
+      if (box === 'outbox' && auth.role === 'plugin' && PUSH_KINDS.has(envelope.kind)) {
         await notifyDevice(installId)
       }
       return json(res, 200, { id: envelope.id })

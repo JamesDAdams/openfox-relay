@@ -29,6 +29,7 @@ interface SessionInfo {
 
 const STORAGE_KEY = 'openfox-relay-device'
 const CACHE_KEY = 'openfox-relay-cache'
+const DISMISSED_KEY = 'openfox-relay-dismissed'
 const MAX_CACHED = 200
 const MAX_SHOWN = 500
 
@@ -137,6 +138,24 @@ let activeSession: string | null = null
 let toastTimer: number | undefined
 const sessions = new Map<string, SessionInfo>()
 let cacheBuffer: Array<{ id: string; payload: OutboundPayload }> = []
+let dismissed: string[] = []
+
+function loadDismissed(): string[] {
+  const raw = localStorage.getItem(DISMISSED_KEY)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function dismiss(id: string): void {
+  if (dismissed.includes(id)) return
+  dismissed = [...dismissed, id].slice(-500)
+  localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed))
+}
 
 function loadState(): StoredState | null {
   const raw = localStorage.getItem(STORAGE_KEY)
@@ -161,6 +180,7 @@ function clearState(): void {
   shown = []
   sessions.clear()
   cacheBuffer = []
+  dismissed = []
   cursor = undefined
   activeSession = null
   unpairedByServer = false
@@ -364,14 +384,24 @@ function sessionOf(payload: OutboundPayload): SessionInfo | null {
 }
 
 function renderItem(id: string, payload: OutboundPayload): void {
+  if (dismissed.includes(id)) return
   void remember(id, payload).catch(() => {})
 
   const session = sessionOf(payload)
+  if (payload.kind === 'session') {
+    renderSessionList()
+    return
+  }
 
   const card = document.createElement('article')
   card.className = 'card'
   card.dataset.sessionId = session?.id ?? ''
-  if (activeSession && session && session.id !== activeSession) card.hidden = true
+  card.dataset.itemId = id
+  if (payload.kind === 'chat') card.classList.add('chat-only')
+
+  const hidden = visibleHidden(session?.id ?? null, payload.kind === 'chat')
+  card.hidden = hidden
+  attachSwipe(card, id)
 
   const head = document.createElement('div')
   head.className = 'card-head'
@@ -482,11 +512,8 @@ function renderItem(id: string, payload: OutboundPayload): void {
     body.className = 'body muted'
     body.textContent = payload.status
     card.classList.add('resolved')
-  } else if (payload.kind === 'chat') {
-    body.textContent = payload.text
   } else {
-    // `session`: only announces the conversation in the drawer, no card.
-    return
+    body.textContent = payload.text
   }
 
   $('feed').prepend(card)
@@ -496,6 +523,83 @@ function renderItem(id: string, payload: OutboundPayload): void {
 
 function buttonLabel(text: string): string {
   return text
+}
+
+/**
+ * The main page ("all conversations") only lists what needs an answer: questions,
+ * permission requests and workflow steps. Assistant messages are shown inside a
+ * conversation (session view) only.
+ */
+function visibleHidden(sessionId: string | null, isChat: boolean): boolean {
+  if (activeSession === null) return isChat
+  return sessionId !== activeSession
+}
+
+/** Swipe a card left past half its width to remove it from the page. */
+function attachSwipe(card: HTMLElement, id: string): void {
+  let startX = 0
+  let startY = 0
+  let dx = 0
+  let tracking = false
+
+  const reset = (): void => {
+    card.classList.remove('swiping')
+    card.style.transform = ''
+  }
+
+  card.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      if (!touch) return
+      startX = touch.clientX
+      startY = touch.clientY
+      dx = 0
+      tracking = true
+    },
+    { passive: true },
+  )
+
+  card.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!tracking) return
+      const touch = event.touches[0]
+      if (!touch) return
+      const moveX = touch.clientX - startX
+      const moveY = touch.clientY - startY
+      if (Math.abs(moveY) > Math.abs(moveX)) {
+        tracking = false
+        reset()
+        return
+      }
+      dx = Math.min(0, moveX)
+      if (dx < 0) {
+        card.classList.add('swiping')
+        card.style.transform = `translateX(${dx}px)`
+      }
+    },
+    { passive: true },
+  )
+
+  const end = (): void => {
+    if (!tracking) return
+    tracking = false
+    card.classList.remove('swiping')
+    if (dx < -Math.min(120, card.offsetWidth * 0.35)) {
+      card.classList.add('dismissing')
+      dismiss(id)
+      window.setTimeout(() => {
+        card.remove()
+        updateEmptyState()
+      }, 180)
+      return
+    }
+    reset()
+  }
+
+  card.addEventListener('touchend', end)
+  card.addEventListener('touchcancel', end)
 }
 
 /** Disable the card while posting, lock on success, re-enable and warn on failure. */
@@ -606,7 +710,7 @@ function selectSession(sessionId: string | null): void {
   activeSession = sessionId
   for (const card of Array.from($('feed').querySelectorAll<HTMLElement>('.card'))) {
     const owner = card.dataset.sessionId || ''
-    card.hidden = sessionId !== null && owner !== sessionId
+    card.hidden = visibleHidden(owner === '' ? null : owner, card.classList.contains('chat-only'))
   }
   $('sessionTitle').textContent = sessionId
     ? (sessions.get(sessionId)?.title ?? t('allConversations'))
@@ -777,6 +881,7 @@ function render(): void {
 function boot(): void {
   applyStaticStrings()
   state = loadState()
+  dismissed = loadDismissed()
   const installId = params.get('installId')
   if (installId) $<HTMLInputElement>('installId').value = installId
   const code = params.get('code')

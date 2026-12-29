@@ -193,6 +193,29 @@ describe('web push', () => {
     await relay.close()
   })
 
+  it('only pushes for questions, confirmations and workflow steps — not chat/resolved/session', async () => {
+    const relay = await startRelay()
+    const { pluginHeaders, deviceHeaders } = await setup(relay)
+    await fetch(`${relay.base}/v1/${INSTALL}/push`, {
+      method: 'POST',
+      headers: deviceHeaders,
+      body: JSON.stringify({ subscription: SUBSCRIPTION }),
+    })
+    const push = (id: string, kind: string) =>
+      fetch(`${relay.base}/v1/${INSTALL}/outbox`, {
+        method: 'POST',
+        headers: pluginHeaders,
+        body: JSON.stringify({ id, kind, epk: 'E', iv: 'I', ct: 'C' }),
+      })
+
+    for (const kind of ['chat', 'resolved', 'session']) await push(`e-${kind}`, kind)
+    expect(relay.sends).toHaveLength(0)
+
+    for (const kind of ['question', 'confirmation', 'workflow']) await push(`e-${kind}`, kind)
+    expect(relay.sends).toHaveLength(3)
+    await relay.close()
+  })
+
   it('does not push for device inbox writes or when no subscription is registered', async () => {
     const relay = await startRelay()
     const { pluginHeaders, deviceHeaders } = await setup(relay)
