@@ -13,11 +13,16 @@ const port = Number(argValue('--port', process.env['OPENFOX_RELAY_PORT'] ?? '878
 const host = argValue('--host', process.env['OPENFOX_RELAY_HOST'] ?? '127.0.0.1')
 const dataFile = argValue('--data', process.env['OPENFOX_RELAY_DATA'] ?? join(process.cwd(), 'relay-data.json'))
 const publicDir = argValue('--public', fileURLToPath(new URL('../pwa', import.meta.url)))
+const vapidSubject = argValue(
+  '--vapid-subject',
+  process.env['OPENFOX_RELAY_VAPID_SUBJECT'] ?? 'mailto:openfox-relay@localhost',
+)
 
 const store = new RelayStore({ dataFile })
 const server = createRelayServer({
   store,
   publicDir,
+  vapidSubject,
   logger: {
     info: (message) => console.log(`[relay] ${message}`),
     warn: (message) => console.warn(`[relay] ${message}`),

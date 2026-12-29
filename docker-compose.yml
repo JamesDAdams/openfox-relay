@@ -5,6 +5,9 @@ services:
     restart: unless-stopped
     ports:
       - '127.0.0.1:8787:8787'
+    environment:
+      # Set to the public HTTPS origin of the relay (used as the VAPID `sub` claim).
+      # OPENFOX_RELAY_VAPID_SUBJECT: mailto:you@example.com
     volumes:
       - relay-data:/data
 

@@ -39,7 +39,8 @@ node dist/relay/server.js --port 8787 --host 127.0.0.1 --data ./relay-data.json
 ```
 
 Relay flags: `--port` (env `OPENFOX_RELAY_PORT`), `--host` (`OPENFOX_RELAY_HOST`),
-`--data` (`OPENFOX_RELAY_DATA`), `--public` (directory served as the PWA).
+`--data` (`OPENFOX_RELAY_DATA`), `--public` (directory served as the PWA),
+`--vapid-subject` (`OPENFOX_RELAY_VAPID_SUBJECT`, default `mailto:openfox-relay@localhost`).
 
 ## Docker
 
@@ -55,7 +56,11 @@ docker run -d --name openfox-relay \
 
 `docker-compose.yml` does the same; then expose port 8787 through your HTTPS reverse
 proxy (Caddy/nginx) — the phone needs HTTPS for WebCrypto. Data (installations,
-VAPID keys) lives in the `/data` volume.
+VAPID keys) lives in the `/data` volume. The image is multi-arch (amd64 + arm64), packs
+the relay and the PWA together, and declares a healthcheck on `/v1/vapid`.
+
+Set `OPENFOX_RELAY_VAPID_SUBJECT` to a `mailto:` or `https:` you control so push
+services can reach you if they need to (e.g. `mailto:you@example.com`).
 
 ## Pairing a phone
 
