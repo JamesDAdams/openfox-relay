@@ -20,7 +20,7 @@ plain `http://<lan-ip>` will show a "HTTPS required" notice instead of the app.
 Put the relay behind a TLS terminator (any of these works; it only needs to forward to
 `127.0.0.1:8787`):
 
-- `caddy reverse-proxy --from relay.example.com --to 127.0.0.1:8787`
+- `caddy reverse-proxy --from openfox.jamestech.fr --to 127.0.0.1:8787`
 - nginx with a certificate (see `openfox/docs/REVERSE-PROXY.md`)
 - an internal CA / corporate reverse proxy
 
@@ -64,8 +64,9 @@ services can reach you if they need to (e.g. `mailto:you@example.com`).
 
 ## Pairing a phone
 
-1. In OpenFox: Settings → Plugins → **Encrypted Relay**, set the relay URL (e.g.
-   `https://relay.example.com`), enable the bridge, Save.
+1. In OpenFox: Settings → Plugins → **Encrypted Relay**, enable the bridge and Save. The
+   **Relay URL** already defaults to `https://openfox.jamestech.fr`; change it only for
+   your own relay.
 2. Open the **Encrypted Relay** panel and click **New pairing code**. The panel shows the
    installation id, an 8-character single-use code (5-minute TTL) and a **pairing link**.
 3. Open the pairing link on the phone (or the relay URL, then type the id and code).

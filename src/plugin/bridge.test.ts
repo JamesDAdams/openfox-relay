@@ -3,7 +3,7 @@ import { decrypt, encrypt, generateKeyPair, messageAad } from '../crypto.js'
 import { createRelayServer } from '../relay/server.js'
 import { RelayStore } from '../relay/store.js'
 import { randomPairCode, RelayBridge } from './bridge.js'
-import { parseSettings } from './settings.js'
+import { parseSettings, SETTINGS_SCHEMA } from './settings.js'
 import type { PluginContext, PluginHookPayload, PluginSettingValue } from './types.js'
 
 function createMockContext(initial: Record<string, PluginSettingValue> = {}) {
@@ -74,6 +74,17 @@ describe('RelayBridge', () => {
     expect(defaults.enabled).toBe(false)
     expect(parseSettings({ mode: 'conversation' }).mode).toBe('conversation')
     expect(parseSettings({ mode: 'weird' }).mode).toBe('interactions')
+  })
+
+  it('defaults the relay URL to the hosted relay and honours an explicit value', () => {
+    expect(parseSettings({}).relayUrl).toBe('https://openfox.jamestech.fr')
+    expect(parseSettings({ relayUrl: 'https://relay.example.com/' }).relayUrl).toBe('https://relay.example.com')
+    expect(parseSettings({ relayUrl: '   ' }).relayUrl).toBe('https://openfox.jamestech.fr')
+  })
+
+  it('exposes no setup guide setting anymore', () => {
+    const keys = SETTINGS_SCHEMA.fields.map((field) => field.key)
+    expect(keys).not.toContain('setupGuide')
   })
 
   it('generates an 8-character pairing code alphabetically safe', () => {

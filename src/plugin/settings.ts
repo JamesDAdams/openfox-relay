@@ -1,26 +1,9 @@
 import type { PluginSettingValue, PluginSettingsSchema, RelayMode, RelaySettings } from './types.js'
 
+export const DEFAULT_RELAY_URL = 'https://openfox.jamestech.fr'
+
 export const SETTINGS_SCHEMA: PluginSettingsSchema = {
   fields: [
-    {
-      key: 'setupGuide',
-      type: 'info',
-      label: { en: 'How it works', fr: 'Comment ça marche' },
-      description: {
-        en: [
-          '1. Deploy the relay server (openfox-plugins/openfox-relay → npm run relay) behind an HTTPS reverse proxy, so both your phone and this machine can reach it. The phone app needs WebCrypto, which browsers only expose over HTTPS (or localhost).',
-          '2. Paste the HTTPS URL below and click Save. The plugin generates an installation id, a plugin token and an X25519 key pair; the private key never leaves this machine.',
-          '3. In the Encrypted Relay panel, click "New pairing code" and open the pairing link on your phone (or enter the installation id + 8-character code). The phone creates its own key pair and keeps the private key in its localStorage.',
-          '4. Send a test message from the panel and verify it decrypts on the phone.',
-        ].join('\n'),
-        fr: [
-          '1. Déployez le serveur relais (openfox-plugins/openfox-relay → npm run relay) derrière un reverse proxy HTTPS, pour que votre téléphone et cette machine puissent l’atteindre. L’app téléphone a besoin de WebCrypto, que les navigateurs n’exposent qu’en HTTPS (ou sur localhost).',
-          '2. Collez l’URL HTTPS ci-dessous puis cliquez sur Enregistrer. Le plugin génère un identifiant d’installation, un jeton de plugin et une paire de clés X25519 ; la clé privée ne quitte jamais cette machine.',
-          '3. Dans le panneau Encrypted Relay, cliquez sur « Nouveau code d’appairage » puis ouvrez le lien d’appairage sur votre téléphone (ou saisissez l’identifiant d’installation + le code à 8 caractères). Le téléphone crée sa propre paire de clés et garde la clé privée dans son localStorage.',
-          '4. Envoyez un message test depuis le panneau et vérifiez qu’il se déchiffre sur le téléphone.',
-        ].join('\n'),
-      },
-    },
     {
       key: 'enabled',
       type: 'boolean',
@@ -36,10 +19,11 @@ export const SETTINGS_SCHEMA: PluginSettingsSchema = {
       type: 'text',
       label: { en: 'Relay URL', fr: 'URL du relais' },
       description: {
-        en: 'Base URL of the self-hosted relay, e.g. https://relay.example.com — must be HTTPS for the phone app to decrypt',
-        fr: 'URL de base du relais auto-hébergé, ex. https://relais.example.com — doit être en HTTPS pour que l’app téléphone puisse déchiffrer',
+        en: 'HTTPS URL of the relay server (the phone opens this same URL).',
+        fr: 'URL HTTPS du serveur relais (le téléphone ouvre cette même URL).',
       },
-      placeholder: 'https://relay.example.com',
+      placeholder: DEFAULT_RELAY_URL,
+      default: DEFAULT_RELAY_URL,
     },
     {
       key: 'mode',
@@ -130,9 +114,10 @@ export const SETTINGS_SCHEMA: PluginSettingsSchema = {
 
 export function parseSettings(raw: Record<string, PluginSettingValue | undefined>): RelaySettings {
   const mode: RelayMode = raw['mode'] === 'conversation' ? 'conversation' : 'interactions'
+  const configuredUrl = typeof raw['relayUrl'] === 'string' ? raw['relayUrl'].trim() : ''
   return {
     enabled: raw['enabled'] === true,
-    relayUrl: typeof raw['relayUrl'] === 'string' ? raw['relayUrl'].trim().replace(/\/+$/, '') : '',
+    relayUrl: (configuredUrl || DEFAULT_RELAY_URL).replace(/\/+$/, ''),
     mode,
     forwardAiMessages: raw['forwardAiMessages'] !== false,
     notifyOnQuestions: raw['notifyOnQuestions'] !== false,

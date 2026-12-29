@@ -76,8 +76,8 @@ export function register(registry: PluginRegistry): void {
             type: 'callout',
             tone: 'info',
             text: {
-              en: '1. Set the Relay URL in settings and enable the bridge.\n2. Click "New pairing code" — the code is valid for 5 minutes and works once.\n3. Open the pairing link on your phone (or the relay URL + Installation ID + code).\n4. On the phone, tap "Enable notifications" so Web Push can wake the app (iOS: add to home screen first).\n5. The phone stores its private key locally; the relay and this machine only ever see ciphertext.',
-              fr: '1. Renseignez l’URL du relais dans les paramètres et activez le pont.\n2. Cliquez sur « Nouveau code d’appairage » — le code est valable 5 minutes et à usage unique.\n3. Ouvrez le lien d’appairage sur votre téléphone (ou l’URL du relais + identifiant d’installation + code).\n4. Sur le téléphone, appuyez sur « Activer les notifications » pour que le Web Push réveille l’app (iOS : ajoutez d’abord à l’écran d’accueil).\n5. Le téléphone garde sa clé privée en local ; le relais et cette machine ne voient que du chiffré.',
+              en: '1. Enable the bridge.\n2. Click "New pairing code" — valid 5 minutes, single use.\n3. Open the pairing link on your phone.\n4. On the phone, tap "Enable notifications".',
+              fr: '1. Activez le pont.\n2. Cliquez sur « Nouveau code d’appairage » — valable 5 minutes, à usage unique.\n3. Ouvrez le lien d’appairage sur votre téléphone.\n4. Sur le téléphone, appuyez sur « Activer les notifications ».',
             },
           },
         ],
