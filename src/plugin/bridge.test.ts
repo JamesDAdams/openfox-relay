@@ -94,6 +94,46 @@ describe('RelayBridge', () => {
     expect(randomPairCode()).not.toBe(code)
   })
 
+  it('pushes a question only once even when the hook fires twice', async () => {
+    const relay = await startRelay()
+    const mock = createMockContext()
+    const bridge = new RelayBridge(mock.context)
+    mock.setSettings({ relayUrl: relay.base, mode: 'interactions' })
+    await bridge.register()
+    const identity = bridge.getIdentity()!
+    const created = await bridge.newPairCode()
+    const device = await generateKeyPair()
+    await fetch(`${relay.base}/v1/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ installId: identity.installId, code: created.code, devicePublicKey: device.publicKey }),
+    })
+
+    const payload = hook('user.question', { callId: 'dup-1', question: 'Une seule fois ?', type: 'text' })
+    await bridge.handleHook(payload)
+    await bridge.handleHook(payload)
+    await bridge.handleHook(payload)
+
+    const listed = (await (
+      await fetch(`${relay.base}/v1/${identity.installId}/outbox`, {
+        headers: { authorization: `Bearer ${identity.token}` },
+      })
+    ).json()) as { items: Array<{ id: string; kind: string }> }
+    expect(listed.items).toHaveLength(1)
+
+    // After it is resolved, the same callId may ask again.
+    await bridge.handleHook(hook('user.question.resolved', { callId: 'dup-1', answer: 'oui' }))
+    await bridge.handleHook(hook('user.question', { callId: 'dup-1', question: 'Une seule fois ?', type: 'text' }))
+    const after = (await (
+      await fetch(`${relay.base}/v1/${identity.installId}/outbox`, {
+        headers: { authorization: `Bearer ${identity.token}` },
+      })
+    ).json()) as { items: Array<{ kind: string }> }
+    expect(after.items.filter((item) => item.kind === 'question')).toHaveLength(2)
+    bridge.stop()
+    await relay.close()
+  })
+
   it('encrypts outgoing questions end to end and applies phone answers through interactions', async () => {
     const relay = await startRelay()
     const mock = createMockContext()

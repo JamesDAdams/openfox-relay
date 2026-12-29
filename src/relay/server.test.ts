@@ -247,13 +247,14 @@ describe('relay server', () => {
     writeFileSync(join(dir, 'index.html'), '<!doctype html><meta name="build" content="abc">')
     writeFileSync(join(dir, 'sw.js'), 'self.addEventListener("install", () => {})')
     writeFileSync(join(dir, 'app.js'), 'console.log(1)')
+    writeFileSync(join(dir, 'build.json'), '{"build":"abc"}')
     const server = createRelayServer({ store: new RelayStore(), publicDir: dir })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('no port')
     const base = `http://127.0.0.1:${address.port}`
 
-    for (const path of ['/', '/index.html', '/sw.js']) {
+    for (const path of ['/', '/index.html', '/sw.js', '/build.json']) {
       const response = await fetch(`${base}${path}`)
       expect(response.headers.get('cache-control')).toContain('no-store')
       expect(response.headers.get('cdn-cache-control')).toBe('no-store')

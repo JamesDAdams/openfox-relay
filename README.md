@@ -150,12 +150,19 @@ the device has not polled for 2+ minutes.
 
 ## Caching & updates
 
-The shell (`index.html`) and `sw.js` are served `no-store` with `cdn-cache-control:
-no-store` so a CDN in front of the relay (Cloudflare…) cannot pin an old version. Asset
+The shell (`index.html`), `sw.js` **and `build.json`** are served `no-store` with
+`cdn-cache-control: no-store` so a CDN in front of the relay (Cloudflare…) cannot pin an
+old version — a cached `build.json` would make the app reload in a loop. Asset
 URLs carry a content hash (`app.js?v=<hash>`, `styles.css?v=<hash>`) and the build id
 lives in `<meta name="build">` + `build.json`. The app checks `build.json` every 30 s and
-reloads itself when a newer build is deployed; the build id is shown at the bottom of the
-burger menu.
+reloads itself when a newer build is deployed (once per target build, never while a poll
+is in flight); the build id is shown at the bottom of the burger menu.
+
+The list of already-rendered envelope ids (`localStorage: openfox-relay-shown`) survives
+reloads, and the poll only advances its cursor after the relay acknowledged the deletion —
+a reload or a lost ack can never show the same question twice. On the plugin side,
+`RelayBridge.pushedRefs` dedupes repeated `user.question` / `user.confirmation` /
+`workflow.execution.changed` hooks for the same interaction.
 
 ## Limitations
 

@@ -29,6 +29,7 @@ interface SessionInfo {
 
 const STORAGE_KEY = 'openfox-relay-device'
 const CACHE_KEY = 'openfox-relay-cache'
+const SHOWN_KEY = 'openfox-relay-shown'
 const DISMISSED_KEY = 'openfox-relay-dismissed'
 const MAX_CACHED = 200
 const MAX_SHOWN = 500
@@ -141,6 +142,23 @@ let toastTimer: number | undefined
 const sessions = new Map<string, SessionInfo>()
 let cacheBuffer: Array<{ id: string; payload: OutboundPayload }> = []
 let dismissed: string[] = []
+let pollInFlight = false
+let reloading = false
+
+function loadShown(): string[] {
+  const raw = localStorage.getItem(SHOWN_KEY)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function persistShown(): void {
+  localStorage.setItem(SHOWN_KEY, JSON.stringify(shown.slice(-MAX_SHOWN)))
+}
 
 function loadDismissed(): string[] {
   const raw = localStorage.getItem(DISMISSED_KEY)
@@ -180,6 +198,7 @@ function clearState(): void {
   localStorage.removeItem('openfox-relay-push')
   state = null
   shown = []
+  localStorage.removeItem(SHOWN_KEY)
   sessions.clear()
   cacheBuffer = []
   dismissed = []
@@ -279,6 +298,8 @@ function toast(text: string): void {
 
 async function poll(): Promise<void> {
   if (!state) return
+  if (pollInFlight) return
+  pollInFlight = true
   try {
     const query = cursor ? `?after=${encodeURIComponent(cursor)}` : ''
     const result = await api<{ items: RelayEnvelope[] }>(`/v1/${encodeURIComponent(state.installId)}/outbox${query}`)
@@ -287,11 +308,14 @@ async function poll(): Promise<void> {
     updatePollStatus()
     if (result.items.length === 0) return
     const acked: string[] = []
+    let lastId = cursor
     for (const item of result.items) {
-      cursor = item.id
+      lastId = item.id
       acked.push(item.id)
-      if (shown.includes(item.id)) continue
       rememberShown(item.id)
+      // Already on screen (restored from cache, or re-delivered after a failed
+      // ack): nothing to render, just acknowledge it again.
+      if (hasCard(item.id)) continue
       try {
         const plain = await decrypt(state.identity, item, messageAad(state.installId, 'p2d', item.id))
         renderItem(item.id, JSON.parse(plain) as OutboundPayload)
@@ -303,15 +327,24 @@ async function poll(): Promise<void> {
       method: 'DELETE',
       body: JSON.stringify({ ids: acked }),
     })
+    cursor = lastId
   } catch {
     pollFailed = true
     updatePollStatus()
+  } finally {
+    pollInFlight = false
   }
 }
 
+function hasCard(id: string): boolean {
+  return Boolean($('feed').querySelector(`[data-item-id="${CSS.escape(id)}"]`))
+}
+
 function rememberShown(id: string): void {
+  if (shown.includes(id)) return
   shown.push(id)
   if (shown.length > MAX_SHOWN) shown = shown.slice(-MAX_SHOWN)
+  persistShown()
 }
 
 function updatePollStatus(): void {
@@ -360,7 +393,6 @@ async function restoreCache(): Promise<void> {
     const sealed = JSON.parse(raw) as { iv: string; ct: string }
     cacheBuffer = JSON.parse(await openLocal(state.identity, sealed)) as Array<{ id: string; payload: OutboundPayload }>
     for (const entry of cacheBuffer) {
-      if (shown.includes(entry.id)) continue
       rememberShown(entry.id)
       renderItem(entry.id, entry.payload)
     }
@@ -391,6 +423,7 @@ function sessionOf(payload: OutboundPayload): SessionInfo | null {
 
 function renderItem(id: string, payload: OutboundPayload): void {
   if (dismissed.includes(id)) return
+  if (hasCard(id)) return
   void remember(id, payload).catch(() => {})
 
   const session = sessionOf(payload)
@@ -769,18 +802,27 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
 }
 
 const MY_BUILD = document.querySelector<HTMLMetaElement>('meta[name="build"]')?.content ?? ''
+const RELOADED_KEY = 'openfox-relay-reloaded'
 
-/** Compare our build stamp with the server's: reload when a newer one is deployed. */
+/**
+ * Compare our build stamp with the server's: reload once when a newer build is
+ * deployed. Guarded so a stale/missing build.json can never make us reload in a
+ * loop (one reload per target build, and never while a poll or an answer is in flight).
+ */
 async function checkForNewBuild(): Promise<void> {
-  if (!MY_BUILD) return
+  if (!MY_BUILD || reloading) return
   try {
     const response = await fetch(`build.json?t=${Date.now()}`, { cache: 'no-store' })
     if (!response.ok) return
     const data = (await response.json()) as { build?: string }
-    if (data.build && data.build !== MY_BUILD) {
-      toast(t('updateAvailable'))
-      window.setTimeout(() => location.reload(), 800)
-    }
+    const next = data.build
+    if (!next || next === MY_BUILD) return
+    if (sessionStorage.getItem(RELOADED_KEY) === next) return
+    if (pollInFlight) return
+    reloading = true
+    sessionStorage.setItem(RELOADED_KEY, next)
+    toast(t('updateAvailable'))
+    window.setTimeout(() => location.reload(), 800)
   } catch {
     // offline: try again on the next poll
   }
@@ -910,6 +952,7 @@ function boot(): void {
   applyStaticStrings()
   state = loadState()
   dismissed = loadDismissed()
+  shown = loadShown()
   const installId = params.get('installId')
   if (installId) $<HTMLInputElement>('installId').value = installId
   const code = params.get('code')

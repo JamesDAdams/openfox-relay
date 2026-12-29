@@ -35,6 +35,7 @@ export class RelayBridge {
   private failureCount = 0
   private nextAttemptAt = 0
   private seen = new Set<string>()
+  private readonly pushedRefs = new Set<string>()
   private readonly handlers = new Map<string, (payload: InboundPayload) => void>()
 
   constructor(private readonly context: PluginContext) {
@@ -227,6 +228,25 @@ export class RelayBridge {
     this.context.storage.set(SEEN_KEY, JSON.stringify([...this.seen]))
   }
 
+  /**
+   * Remember that this interaction was already pushed. The set is bounded and
+   * in-memory: after a restart the worst case is one duplicate, never a loop.
+   */
+  private claimRef(ref: string): boolean {
+    if (this.pushedRefs.has(ref)) return false
+    this.pushedRefs.add(ref)
+    if (this.pushedRefs.size > 500) {
+      const oldest = this.pushedRefs.values().next().value
+      if (oldest) this.pushedRefs.delete(oldest)
+    }
+    return true
+  }
+
+  /** A resolved/closed interaction may legitimately be asked again later. */
+  private releaseRef(ref: string): void {
+    this.pushedRefs.delete(ref)
+  }
+
   private async push(settings: RelaySettings, payload: OutboundPayload, tag: string): Promise<boolean> {
     const prepared = await this.ensureClient(settings)
     if (!prepared) return false
@@ -289,6 +309,7 @@ export class RelayBridge {
       case 'user.question.resolved': {
         const ref = stringField(payload.data['callId'], 'q')
         if (!ref) return
+        this.releaseRef(ref)
         const cancelled = payload.data['cancelled'] === true
         await this.push(settings, {
           kind: 'resolved',
@@ -306,6 +327,7 @@ export class RelayBridge {
       case 'user.confirmation.resolved': {
         const ref = stringField(payload.data['callId'], 'c')
         if (!ref) return
+        this.releaseRef(ref)
         const cancelled = payload.data['cancelled'] === true
         const approved = payload.data['approved'] === true
         await this.push(settings, {
@@ -328,6 +350,7 @@ export class RelayBridge {
           if (!settings.notifyOnWorkflowWait) return
           await this.pushWorkflow(payload, ref, settings)
         } else {
+          this.releaseRef(ref)
           await this.push(settings, { kind: 'resolved', ref, status: 'Workflow repris depuis OpenFox' }, 'resolved')
         }
         return
@@ -377,6 +400,9 @@ export class RelayBridge {
     const callId = typeof payload.data['callId'] === 'string' ? payload.data['callId'] : ''
     const question = typeof payload.data['question'] === 'string' ? payload.data['question'] : ''
     if (!callId || !question) return
+    // The hook can fire twice for the same interaction (event store replay,
+    // re-emit): never put the same question in the outbox twice.
+    if (!this.claimRef(`q:${callId}`)) return
     const rawType = payload.data['type']
     const qtype = rawType === 'confirm' || rawType === 'choice' ? rawType : 'text'
     const options = normalizeOptions(payload.data['options'])
@@ -400,6 +426,7 @@ export class RelayBridge {
   private async pushConfirmation(payload: PluginHookPayload, settings: RelaySettings): Promise<void> {
     const callId = typeof payload.data['callId'] === 'string' ? payload.data['callId'] : ''
     if (!callId) return
+    if (!this.claimRef(`c:${callId}`)) return
     const tool = typeof payload.data['tool'] === 'string' ? payload.data['tool'] : 'outil'
     const reason = typeof payload.data['reason'] === 'string' ? payload.data['reason'] : 'outside_workdir'
     const paths = Array.isArray(payload.data['paths'])
@@ -422,6 +449,7 @@ export class RelayBridge {
   }
 
   private async pushWorkflow(payload: PluginHookPayload, ref: string, settings: RelaySettings): Promise<void> {
+    if (!this.claimRef(ref)) return
     const workflowName =
       typeof payload.data['workflowName'] === 'string' ? payload.data['workflowName'] : 'Workflow'
     const stepName =
