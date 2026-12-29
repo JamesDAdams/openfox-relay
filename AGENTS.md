@@ -42,3 +42,8 @@ relay only stores ciphertext.
 ## Commands
 
 `npm run typecheck` · `npm run build` (plugin + relay + PWA into `dist/`) · `npm test`
+
+Container: `Dockerfile` (multi-stage, relay + PWA, healthcheck on `/v1/vapid`),
+`docker-compose.yml`, and `.github/workflows/docker.yml` publishing multi-arch
+(amd64 + arm64) images to `ghcr.io/jamesdadams/openfox-relay` (`:latest` on main,
+semver on `v*` tags). CI workflow runs typecheck + test + build on every push/PR.
