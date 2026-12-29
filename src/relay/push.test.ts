@@ -75,6 +75,40 @@ describe('web push', () => {
     expect(reloaded.vapidKeys().publicKey).toBe(keys.publicKey)
   })
 
+  it('delivers a self-test push to the registered device and reports the outcome', async () => {
+    const relay = await startRelay()
+    const { pluginHeaders, deviceHeaders } = await setup(relay)
+
+    const unregistered = await fetch(`${relay.base}/v1/${INSTALL}/push/test`, {
+      method: 'POST',
+      headers: deviceHeaders,
+      body: JSON.stringify({}),
+    })
+    expect(unregistered.status).toBe(200)
+    expect(await unregistered.json()).toMatchObject({ ok: false, result: 'missing' })
+
+    await fetch(`${relay.base}/v1/${INSTALL}/push`, {
+      method: 'POST',
+      headers: deviceHeaders,
+      body: JSON.stringify({ subscription: SUBSCRIPTION }),
+    })
+    const sent = await fetch(`${relay.base}/v1/${INSTALL}/push/test`, {
+      method: 'POST',
+      headers: deviceHeaders,
+      body: JSON.stringify({}),
+    })
+    expect(await sent.json()).toMatchObject({ ok: true, result: 'sent' })
+    expect(relay.sends).toHaveLength(1)
+
+    const asPlugin = await fetch(`${relay.base}/v1/${INSTALL}/push/test`, {
+      method: 'POST',
+      headers: pluginHeaders,
+      body: JSON.stringify({}),
+    })
+    expect(asPlugin.status).toBe(403)
+    await relay.close()
+  })
+
   it('publishes the VAPID public key without authentication', async () => {
     const relay = await startRelay()
     const response = await fetch(`${relay.base}/v1/vapid`)
@@ -212,8 +246,16 @@ describe('web push', () => {
     })
     const store = new RelayStore()
     const notifier = createPushNotifier({ vapid: store.vapidKeys(), sendImpl: sendImpl as never })
-    expect(await notifier.send(INSTALL, SUBSCRIPTION, 'mailto:a@b.c')).toBe('failed')
+    expect(await notifier.send(INSTALL, SUBSCRIPTION, 'mailto:a@b.c')).toMatchObject({
+      ok: false,
+      result: 'failed',
+      error: 'network down',
+    })
     sendImpl.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 404 }))
-    expect(await notifier.send(INSTALL, SUBSCRIPTION, 'mailto:a@b.c')).toBe('gone')
+    expect(await notifier.send(INSTALL, SUBSCRIPTION, 'mailto:a@b.c')).toMatchObject({
+      ok: false,
+      result: 'gone',
+      status: 404,
+    })
   })
 })

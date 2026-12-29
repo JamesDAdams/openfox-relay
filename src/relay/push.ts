@@ -6,22 +6,34 @@ import type { PushSubscriptionRecord, VapidKeys } from './store.js'
  * non-secret wake-up hint — so end-to-end encryption is preserved: the phone
  * decrypts the real message from the relay after the notification opens the app.
  */
+export interface PushResult {
+  ok: boolean
+  result: 'sent' | 'gone' | 'failed'
+  status?: number
+  error?: string
+}
+
 export interface PushNotifier {
-  /** Send one wake-up push. Returns `gone` when the browser subscription expired. */
-  send(installId: string, subscription: PushSubscriptionRecord, subject: string): Promise<'sent' | 'gone' | 'failed'>
+  /** Send one wake-up push. `gone` means the browser subscription expired. */
+  send(installId: string, subscription: PushSubscriptionRecord, subject: string): Promise<PushResult>
 }
 
 export interface PushNotifierOptions {
   vapid: VapidKeys
-  /** VAPID `sub` claim: a mailto: or https: URL identifying the sender. */
+  /**
+   * VAPID `sub` claim. Apple's push service rejects a localhost-based subject
+   * with `403 BadJwtToken`, so this must be a real contact (mailto: or https:).
+   */
   subject?: string
   /** Injectable for tests; defaults to the real web-push transport. */
   sendImpl?: typeof webpush.sendNotification
 }
 
+export const DEFAULT_VAPID_SUBJECT = 'mailto:openfox-relay@openfox.jamestech.fr'
+
 export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
   const send = options.sendImpl ?? webpush.sendNotification
-  const subject = options.subject ?? 'mailto:openfox-relay@localhost'
+  const subject = options.subject ?? DEFAULT_VAPID_SUBJECT
   let configured = false
 
   return {
@@ -48,11 +60,17 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
             urgency: 'high',
           },
         )
-        return 'sent'
+        return { ok: true, result: 'sent' }
       } catch (error) {
-        const status = (error as { statusCode?: number }).statusCode
-        if (status === 404 || status === 410) return 'gone'
-        return 'failed'
+        const failure = error as { statusCode?: number; body?: string; message?: string }
+        const status = typeof failure.statusCode === 'number' ? failure.statusCode : undefined
+        if (status === 404 || status === 410) return { ok: false, result: 'gone', ...(status ? { status } : {}) }
+        return {
+          ok: false,
+          result: 'failed',
+          ...(status ? { status } : {}),
+          error: failure.body || failure.message || 'push failed',
+        }
       }
     },
   }

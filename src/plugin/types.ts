@@ -6,6 +6,7 @@ export interface LocalizedString {
 export type PluginSettingValue = string | number | boolean
 
 export type PluginHookEvent =
+  | 'session.created'
   | 'user.question'
   | 'user.question.resolved'
   | 'user.confirmation'

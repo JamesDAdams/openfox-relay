@@ -37,6 +37,7 @@ describe('plugin entry', () => {
     const { registry, hooks, rpcs, schema } = createRegistry()
     register(registry)
     expect(hooks).toEqual([
+      'session.created',
       'user.question',
       'user.question.resolved',
       'user.confirmation',

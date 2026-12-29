@@ -19,11 +19,18 @@ interface StoredState {
   baseUrl: string
 }
 
+interface SessionInfo {
+  id: string
+  title: string
+  project?: string
+  lastAt: number
+  pending: number
+}
+
 const STORAGE_KEY = 'openfox-relay-device'
 const CACHE_KEY = 'openfox-relay-cache'
 const MAX_CACHED = 200
 const MAX_SHOWN = 500
-const MAX_CHAT_CARDS = 30
 
 const STRINGS = {
   insecureTitle: { en: 'HTTPS required', fr: 'HTTPS requis' },
@@ -40,8 +47,10 @@ const STRINGS = {
   installId: { en: 'Installation ID', fr: 'Identifiant d’installation' },
   pairCode: { en: 'Pairing code', fr: 'Code d’appairage' },
   pairAction: { en: 'Pair', fr: 'Appairer' },
-  showAll: { en: 'Full conversation', fr: 'Conversation complète' },
   forget: { en: 'Erase this phone', fr: 'Effacer ce téléphone' },
+  conversations: { en: 'Conversations', fr: 'Conversations' },
+  allConversations: { en: 'All conversations', fr: 'Toutes les conversations' },
+  settings: { en: 'Settings', fr: 'Paramètres' },
   needFields: {
     en: 'Enter the installation ID and the pairing code.',
     fr: 'Renseignez l’identifiant d’installation et le code d’appairage.',
@@ -57,12 +66,13 @@ const STRINGS = {
   sent: { en: 'Reply sent (%s).', fr: 'Réponse envoyée (%s).' },
   sendFailed: { en: 'Sending failed — check the connection and retry.', fr: 'Envoi échoué — vérifiez la connexion et réessayez.' },
   unreadable: { en: 'Message unreadable (wrong key?)', fr: 'Message illisible (mauvaise clé ?)' },
-  unknownKind: { en: 'unknown', fr: 'inconnu' },
+  unknownKind: { en: 'Message', fr: 'Message' },
   relabelQuestion: { en: 'Question', fr: 'Question' },
-  relabelConfirmation: { en: 'Confirmation', fr: 'Confirmation' },
+  relabelConfirmation: { en: 'Permission', fr: 'Permission' },
   relabelWorkflow: { en: 'Workflow', fr: 'Workflow' },
   relabelResolved: { en: 'Resolved', fr: 'Résolu' },
-  conversation: { en: 'Conversation', fr: 'Conversation' },
+  relabelChat: { en: 'Message', fr: 'Message' },
+  noMessages: { en: 'Nothing to answer yet.', fr: 'Aucune demande pour le moment.' },
   installLine: { en: 'Installation %s', fr: 'Installation %s' },
   yes: { en: '✅ Yes', fr: '✅ Oui' },
   no: { en: '❌ No', fr: '❌ Non' },
@@ -74,7 +84,7 @@ const STRINGS = {
   deny: { en: '❌ Deny', fr: '❌ Refuser' },
   allowAlways: { en: '🔓 Always allow', fr: '🔓 Toujours autoriser' },
   step: { en: 'Step: %s', fr: 'Étape : %s' },
-  relayOk: { en: 'Relay reachable · %s s ago', fr: 'Relais joignable · il y a %s s' },
+  relayOk: { en: 'Relay reachable', fr: 'Relais joignable' },
   relayDown: { en: 'Relay unreachable — check your network', fr: 'Relais injoignable — vérifiez votre réseau' },
   unpairedByServer: {
     en: 'This device was unpaired. Erase this phone and pair it again.',
@@ -84,11 +94,22 @@ const STRINGS = {
   notificationsOn: { en: 'Notifications enabled', fr: 'Notifications activées' },
   notificationsBlocked: { en: 'Notifications blocked by the browser', fr: 'Notifications bloquées par le navigateur' },
   notificationsUnsupported: {
-    en: 'Notifications unavailable here (iOS needs the app added to the home screen)',
-    fr: 'Notifications indisponibles ici (sur iOS, ajoutez l’app à l’écran d’accueil)',
+    en: 'iOS requires the app to be added to the home screen first (Share → Add to Home Screen), then opened from there.',
+    fr: 'Sur iOS, ajoutez d’abord l’app à l’écran d’accueil (Partager → Sur l’écran d’accueil), puis ouvrez-la depuis cet icône.',
   },
   notificationsDenied: { en: 'Permission denied', fr: 'Permission refusée' },
-  allowNotifs: { en: 'Enable notifications for %s?', fr: 'Autoriser les notifications pour %s ?' },
+  notificationsWorking: { en: 'Requesting permission…', fr: 'Demande d’autorisation…' },
+  pushTest: { en: 'Send a test notification', fr: 'Envoyer une notification test' },
+  pushTestSent: { en: 'Test notification sent to this phone.', fr: 'Notification test envoyée à ce téléphone.' },
+  pushTestGone: {
+    en: 'Subscription expired — enable notifications again.',
+    fr: 'Abonnement expiré — réactivez les notifications.',
+  },
+  pushTestFailed: { en: 'Push rejected: %s', fr: 'Push refusé : %s' },
+  pushNotRegistered: {
+    en: 'Not registered yet — tap "Enable notifications" first.',
+    fr: 'Pas encore enregistré — appuyez d’abord sur « Activer les notifications ».',
+  },
 } as const
 
 type StringKey = keyof typeof STRINGS
@@ -108,21 +129,14 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 let state: StoredState | null = null
 let cursor: string | undefined
 let pollTimer: number | undefined
-let filter: 'interactions' | 'all' = 'interactions'
 let lastPollOkAt = 0
 let pollFailed = false
 let unpairedByServer = false
 let shown: string[] = []
-const chats = new Map<string, HTMLElement>()
+let activeSession: string | null = null
+let toastTimer: number | undefined
+const sessions = new Map<string, SessionInfo>()
 let cacheBuffer: Array<{ id: string; payload: OutboundPayload }> = []
-
-function labelFor(kind: string): string {
-  if (kind === 'question') return t('relabelQuestion')
-  if (kind === 'confirmation') return t('relabelConfirmation')
-  if (kind === 'workflow') return t('relabelWorkflow')
-  if (kind === 'resolved') return t('relabelResolved')
-  return t('unknownKind')
-}
 
 function loadState(): StoredState | null {
   const raw = localStorage.getItem(STORAGE_KEY)
@@ -142,12 +156,16 @@ function saveState(next: StoredState): void {
 function clearState(): void {
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(CACHE_KEY)
+  localStorage.removeItem('openfox-relay-push')
   state = null
   shown = []
-  chats.clear()
+  sessions.clear()
   cacheBuffer = []
   cursor = undefined
+  activeSession = null
   unpairedByServer = false
+  closeDrawer()
+  $('feed').replaceChildren()
   if (pollTimer) window.clearInterval(pollTimer)
   pollTimer = undefined
   void render()
@@ -195,8 +213,7 @@ async function pair(): Promise<void> {
       body: JSON.stringify({ installId, code, devicePublicKey: identity.publicKey }),
     })
     if (!response.ok) {
-      status.textContent =
-        response.status === 403 ? t('pairExpired') : t('pairRefused', String(response.status))
+      status.textContent = response.status === 403 ? t('pairExpired') : t('pairRefused', String(response.status))
       return
     }
     const payload = (await response.json()) as PairResponse
@@ -225,14 +242,17 @@ async function send(payload: InboundPayload): Promise<void> {
     method: 'POST',
     body: JSON.stringify({ id, kind: payload.kind, ...sealed }),
   })
-  note(t('sent', payload.kind))
+  toast(t('sent', payload.kind))
 }
 
-function note(text: string): void {
-  const node = document.createElement('p')
-  node.className = 'muted'
+function toast(text: string): void {
+  const node = $('toast')
   node.textContent = text
-  $('feed').prepend(node)
+  node.hidden = false
+  if (toastTimer) window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => {
+    node.hidden = true
+  }, 2600)
 }
 
 async function poll(): Promise<void> {
@@ -254,7 +274,7 @@ async function poll(): Promise<void> {
         const plain = await decrypt(state.identity, item, messageAad(state.installId, 'p2d', item.id))
         renderItem(item.id, JSON.parse(plain) as OutboundPayload)
       } catch {
-        note(t('unreadable'))
+        toast(t('unreadable'))
       }
     }
     await api(`/v1/${encodeURIComponent(state.installId)}/outbox`, {
@@ -274,15 +294,19 @@ function rememberShown(id: string): void {
 
 function updatePollStatus(): void {
   const line = $('pollStatus')
+  const dot = $('statusDot')
   if (unpairedByServer) {
     line.textContent = t('unpairedByServer')
+    dot.className = 'dot bad'
     return
   }
   if (pollFailed || lastPollOkAt === 0) {
     line.textContent = t('relayDown')
+    dot.className = 'dot bad'
     return
   }
-  line.textContent = t('relayOk', String(Math.max(0, Math.round((Date.now() - lastPollOkAt) / 1000))))
+  line.textContent = t('relayOk')
+  dot.className = 'dot ok'
 }
 
 let clockTimer: number | undefined
@@ -290,32 +314,8 @@ let clockTimer: number | undefined
 function startPolling(): void {
   if (pollTimer) window.clearInterval(pollTimer)
   pollTimer = window.setInterval(() => void poll(), 3000)
-  if (!clockTimer) clockTimer = window.setInterval(updatePollStatus, 1000)
+  if (!clockTimer) clockTimer = window.setInterval(updatePollStatus, 5000)
   void poll()
-}
-
-function chatCard(key: string, title: string): HTMLElement {
-  const existing = chats.get(key)
-  if (existing) return existing
-  const card = document.createElement('article')
-  card.className = 'card chat-card'
-  card.style.display = filter === 'all' ? '' : 'none'
-  const meta = document.createElement('div')
-  meta.className = 'meta'
-  meta.textContent = `${t('conversation')} — ${title}`
-  card.append(meta)
-  const body = document.createElement('div')
-  body.className = 'body chat'
-  card.append(body)
-  $('feed').prepend(card)
-  chats.set(key, card)
-  while (chats.size > MAX_CHAT_CARDS) {
-    const oldest = chats.keys().next()
-    if (oldest.done) break
-    chats.get(oldest.value)?.remove()
-    chats.delete(oldest.value)
-  }
-  return card
 }
 
 async function remember(id: string, payload: OutboundPayload): Promise<void> {
@@ -343,17 +343,176 @@ async function restoreCache(): Promise<void> {
   }
 }
 
+function sessionOf(payload: OutboundPayload): SessionInfo | null {
+  const sessionId = 'sessionId' in payload ? payload.sessionId : undefined
+  if (!sessionId) return null
+  const existing = sessions.get(sessionId)
+  const title =
+    'sessionTitle' in payload && payload.sessionTitle
+      ? payload.sessionTitle
+      : (existing?.title ?? sessionId.slice(0, 8))
+  const project = 'projectName' in payload && payload.projectName ? payload.projectName : existing?.project
+  const next: SessionInfo = {
+    id: sessionId,
+    title,
+    ...(project ? { project } : {}),
+    lastAt: Date.now(),
+    pending: existing?.pending ?? 0,
+  }
+  sessions.set(sessionId, next)
+  return next
+}
+
+function renderItem(id: string, payload: OutboundPayload): void {
+  void remember(id, payload).catch(() => {})
+
+  const session = sessionOf(payload)
+
+  const card = document.createElement('article')
+  card.className = 'card'
+  card.dataset.sessionId = session?.id ?? ''
+  if (activeSession && session && session.id !== activeSession) card.hidden = true
+
+  const head = document.createElement('div')
+  head.className = 'card-head'
+  const kindLabel =
+    payload.kind === 'question'
+      ? t('relabelQuestion')
+      : payload.kind === 'confirmation'
+        ? t('relabelConfirmation')
+        : payload.kind === 'workflow'
+          ? t('relabelWorkflow')
+          : payload.kind === 'resolved'
+            ? t('relabelResolved')
+            : t('relabelChat')
+  const kind = document.createElement('span')
+  kind.className = `kind ${payload.kind}`
+  kind.textContent = kindLabel
+  head.append(kind)
+
+  const project = 'projectName' in payload ? payload.projectName : undefined
+  if (project) {
+    const chip = document.createElement('span')
+    chip.className = 'project-chip'
+    chip.textContent = project
+    head.append(chip)
+  }
+  const title = 'sessionTitle' in payload ? payload.sessionTitle : undefined
+  if (title) {
+    const sessionLabel = document.createElement('span')
+    sessionLabel.textContent = title
+    head.append(sessionLabel)
+  }
+  card.append(head)
+
+  const body = document.createElement('div')
+  body.className = 'body'
+  card.append(body)
+
+  if (payload.kind === 'question') {
+    body.textContent = payload.question
+    const actions = document.createElement('div')
+    actions.className = 'card-actions'
+    if (payload.qtype === 'choice') {
+      for (const option of payload.options) {
+        actions.append(
+          button(
+            buttonLabel(option.label),
+            () => wire(card, session, { kind: 'answer', id, callId: payload.callId, answer: option.value, skip: false }, `✅ ${option.label}`),
+            'btn',
+          ),
+        )
+      }
+    } else if (payload.qtype === 'confirm') {
+      actions.append(
+        button(t('yes'), () => wire(card, session, { kind: 'answer', id, callId: payload.callId, answer: 'yes', skip: false }, t('yes')), 'btn'),
+        button(t('no'), () => wire(card, session, { kind: 'answer', id, callId: payload.callId, answer: 'no', skip: false }, t('no')), 'btn'),
+      )
+    }
+    actions.append(
+      button(t('skip'), () => wire(card, session, { kind: 'answer', id, callId: payload.callId, answer: '', skip: true }, t('skipped')), 'btn'),
+    )
+    card.append(actions)
+
+    const inputWrap = document.createElement('div')
+    inputWrap.className = 'answer-input'
+    const input = document.createElement('input')
+    input.placeholder = t('freeAnswer')
+    inputWrap.append(input)
+    inputWrap.append(
+      button(
+        t('sendButton'),
+        () => {
+          const value = input.value.trim()
+          if (!value) return
+          void wire(card, session, { kind: 'answer', id, callId: payload.callId, answer: value, skip: false }, `✅ ${value}`)
+        },
+        'btn btn-primary',
+      ),
+    )
+    card.append(inputWrap)
+    if (session) session.pending += 1
+  } else if (payload.kind === 'confirmation') {
+    body.textContent = `${payload.tool}\n${payload.reason}\n${payload.paths.join('\n')}`
+    const actions = document.createElement('div')
+    actions.className = 'card-actions'
+    actions.append(
+      button(t('allow'), () => wire(card, session, { kind: 'confirm', id, callId: payload.callId, approved: true, alwaysAllow: false }, t('allow')), 'btn btn-primary'),
+      button(t('deny'), () => wire(card, session, { kind: 'confirm', id, callId: payload.callId, approved: false, alwaysAllow: false }, t('deny')), 'btn'),
+      button(t('allowAlways'), () => wire(card, session, { kind: 'confirm', id, callId: payload.callId, approved: true, alwaysAllow: true }, t('allowAlways')), 'btn'),
+    )
+    card.append(actions)
+    if (session) session.pending += 1
+  } else if (payload.kind === 'workflow') {
+    body.textContent = `${payload.workflowName}\n${t('step', payload.stepName)}`
+    const actions = document.createElement('div')
+    actions.className = 'card-actions'
+    for (const choice of payload.choices) {
+      actions.append(
+        button(
+          choice.nextStepName ? `${choice.label} → ${choice.nextStepName}` : choice.label,
+          () => wire(card, session, { kind: 'workflow', id, sessionId: payload.sessionId, choiceId: choice.id }, `✅ ${choice.label}`),
+          'btn',
+        ),
+      )
+    }
+    card.append(actions)
+    if (session) session.pending += 1
+  } else if (payload.kind === 'resolved') {
+    body.className = 'body muted'
+    body.textContent = payload.status
+    card.classList.add('resolved')
+  } else if (payload.kind === 'chat') {
+    body.textContent = payload.text
+  } else {
+    // `session`: only announces the conversation in the drawer, no card.
+    return
+  }
+
+  $('feed').prepend(card)
+  updateEmptyState()
+  renderSessionList()
+}
+
+function buttonLabel(text: string): string {
+  return text
+}
+
 /** Disable the card while posting, lock on success, re-enable and warn on failure. */
-function wire(card: HTMLElement, payload: InboundPayload, lockText: string): void {
+function wire(card: HTMLElement, session: SessionInfo | null, payload: InboundPayload, lockText: string): Promise<void> {
   const buttons = Array.from(card.querySelectorAll('button'))
   const setDisabled = (disabled: boolean): void => {
     for (const node of buttons) node.disabled = disabled
   }
-  if (card.querySelector('.meta.error')) card.querySelectorAll('.meta.error').forEach((n) => n.remove())
+  card.querySelectorAll('.meta.error').forEach((node) => node.remove())
   setDisabled(true)
-  void send(payload)
+  return send(payload)
     .then(() => {
       lock(card, lockText)
+      if (session) {
+        session.pending = Math.max(0, session.pending - 1)
+        renderSessionList()
+      }
     })
     .catch(() => {
       setDisabled(false)
@@ -364,117 +523,11 @@ function wire(card: HTMLElement, payload: InboundPayload, lockText: string): voi
     })
 }
 
-function renderItem(id: string, payload: OutboundPayload): void {
-  void remember(id, payload).catch(() => {})
-
-  if (payload.kind === 'chat') {
-    const where = `${payload.projectName ? `${payload.projectName} · ` : ''}${payload.sessionTitle ?? payload.sessionId}`
-    const card = chatCard(payload.sessionId, where)
-    const line = document.createElement('div')
-    line.className = 'chunk'
-    line.textContent = payload.text
-    const body = card.querySelector('.body.chat')
-    if (body) body.append(line)
-    return
-  }
-
-  const card = document.createElement('article')
-  card.className = 'card'
-  const meta = document.createElement('div')
-  meta.className = 'meta'
-  if (payload.kind !== 'resolved') {
-    const where = `${payload.projectName ? `${payload.projectName} · ` : ''}${payload.sessionTitle ?? payload.sessionId}`
-    meta.textContent = `${labelFor(payload.kind)} — ${where}`
-    card.append(meta)
-  } else {
-    meta.textContent = labelFor(payload.kind)
-    card.append(meta)
-  }
-
-  const body = document.createElement('div')
-  body.className = 'body'
-  card.append(body)
-
-  if (payload.kind === 'question') {
-    body.textContent = payload.question
-    const buttons: HTMLElement[] = []
-    if (payload.qtype === 'choice') {
-      for (const option of payload.options) {
-        buttons.push(
-          button(option.label, () => {
-            wire(card, { kind: 'answer', id, callId: payload.callId, answer: option.value, skip: false }, `✅ ${option.label}`)
-          }),
-        )
-      }
-    } else if (payload.qtype === 'confirm') {
-      buttons.push(
-        button(t('yes'), () => {
-          wire(card, { kind: 'answer', id, callId: payload.callId, answer: 'yes', skip: false }, t('yes'))
-        }),
-        button(t('no'), () => {
-          wire(card, { kind: 'answer', id, callId: payload.callId, answer: 'no', skip: false }, t('no'))
-        }),
-      )
-    }
-    buttons.push(
-      button(
-        t('skip'),
-        () => {
-          wire(card, { kind: 'answer', id, callId: payload.callId, answer: '', skip: true }, t('skipped'))
-        },
-        'ghost',
-      ),
-    )
-    card.append(...buttons)
-
-    const input = document.createElement('input')
-    input.placeholder = t('freeAnswer')
-    card.append(input)
-    const submit = button(t('sendButton'), () => {
-      const value = input.value.trim()
-      if (!value) return
-      wire(card, { kind: 'answer', id, callId: payload.callId, answer: value, skip: false }, `✅ ${value}`)
-    })
-    card.append(submit)
-  } else if (payload.kind === 'confirmation') {
-    body.textContent = `${payload.tool}\n${payload.reason}\n${payload.paths.join('\n')}`
-    card.append(
-      button(t('allow'), () => {
-        wire(card, { kind: 'confirm', id, callId: payload.callId, approved: true, alwaysAllow: false }, t('allow'))
-      }),
-      button(t('deny'), () => {
-        wire(card, { kind: 'confirm', id, callId: payload.callId, approved: false, alwaysAllow: false }, t('deny'))
-      }),
-      button(
-        t('allowAlways'),
-        () => {
-          wire(card, { kind: 'confirm', id, callId: payload.callId, approved: true, alwaysAllow: true }, t('allowAlways'))
-        },
-        'ghost',
-      ),
-    )
-  } else if (payload.kind === 'workflow') {
-    body.textContent = `${payload.workflowName}\n${t('step', payload.stepName)}`
-    for (const choice of payload.choices) {
-      card.append(
-        button(choice.nextStepName ? `${choice.label} → ${choice.nextStepName}` : choice.label, () => {
-          wire(card, { kind: 'workflow', id, sessionId: payload.sessionId, choiceId: choice.id }, `✅ ${choice.label}`)
-        }),
-      )
-    }
-  } else {
-    body.className = 'body muted'
-    body.textContent = payload.status
-  }
-
-  $('feed').prepend(card)
-}
-
-function button(text: string, onClick: () => void, className = ''): HTMLButtonElement {
+function button(text: string, onClick: () => void, className = 'btn'): HTMLButtonElement {
   const node = document.createElement('button')
   node.type = 'button'
   node.textContent = text
-  if (className) node.className = className
+  node.className = className
   node.addEventListener('click', onClick)
   return node
 }
@@ -489,6 +542,92 @@ function lock(card: HTMLElement, text: string): void {
   card.append(node)
 }
 
+function updateEmptyState(): void {
+  const feed = $('feed')
+  const empty = feed.querySelector('.empty')
+  const hasVisible = Array.from(feed.querySelectorAll('.card')).some((card) => !(card as HTMLElement).hidden)
+  if (!hasVisible && !empty) {
+    const node = document.createElement('p')
+    node.className = 'empty'
+    node.textContent = t('noMessages')
+    feed.append(node)
+  } else if (hasVisible && empty) {
+    empty.remove()
+  }
+}
+
+function renderSessionList(): void {
+  const list = $('sessionList')
+  list.replaceChildren()
+
+  const all = document.createElement('button')
+  all.type = 'button'
+  all.className = `session-item${activeSession === null ? ' active' : ''}`
+  const allTitle = document.createElement('span')
+  allTitle.className = 's-title'
+  allTitle.textContent = t('allConversations')
+  const allMeta = document.createElement('span')
+  allMeta.className = 's-meta'
+  const totalPending = [...sessions.values()].reduce((sum, item) => sum + item.pending, 0)
+  allMeta.textContent = `${sessions.size} · ${totalPending}`
+  all.append(allTitle, allMeta)
+  all.addEventListener('click', () => selectSession(null))
+  list.append(all)
+
+  const ordered = [...sessions.values()].sort((a, b) => b.lastAt - a.lastAt)
+  for (const session of ordered) {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.className = `session-item${activeSession === session.id ? ' active' : ''}`
+    const title = document.createElement('span')
+    title.className = 's-title'
+    title.textContent = session.title
+    const meta = document.createElement('span')
+    meta.className = 's-meta'
+    if (session.project) {
+      const chip = document.createElement('span')
+      chip.className = 'project-chip'
+      chip.textContent = session.project
+      meta.append(chip)
+    }
+    if (session.pending > 0) {
+      const badge = document.createElement('span')
+      badge.className = 'badge'
+      badge.textContent = String(session.pending)
+      meta.append(badge)
+    }
+    item.append(title, meta)
+    item.addEventListener('click', () => selectSession(session.id))
+    list.append(item)
+  }
+}
+
+function selectSession(sessionId: string | null): void {
+  activeSession = sessionId
+  for (const card of Array.from($('feed').querySelectorAll<HTMLElement>('.card'))) {
+    const owner = card.dataset.sessionId || ''
+    card.hidden = sessionId !== null && owner !== sessionId
+  }
+  $('sessionTitle').textContent = sessionId
+    ? (sessions.get(sessionId)?.title ?? t('allConversations'))
+    : t('allConversations')
+  updateEmptyState()
+  renderSessionList()
+  closeDrawer()
+}
+
+function openDrawer(): void {
+  $('drawer').classList.add('open')
+  $('drawer').setAttribute('aria-hidden', 'false')
+  $('scrim').hidden = false
+}
+
+function closeDrawer(): void {
+  $('drawer').classList.remove('open')
+  $('drawer').setAttribute('aria-hidden', 'true')
+  $('scrim').hidden = true
+}
+
 function applyStaticStrings(): void {
   document.documentElement.lang = lang
   for (const node of Array.from(document.querySelectorAll<HTMLElement>('[data-i18n]'))) {
@@ -497,14 +636,13 @@ function applyStaticStrings(): void {
   }
 }
 
-type PushSupport = 'ready' | 'needs-install' | 'unsupported' | 'denied' | 'off'
+type PushSupport = 'ready' | 'needs-install' | 'unsupported' | 'denied'
 
 function pushSupport(): PushSupport {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     return 'unsupported'
   }
   if (Notification.permission === 'denied') return 'denied'
-  // iOS Safari exposes PushManager only for home-screen web apps.
   const standalone =
     window.matchMedia('(display-mode: standalone)').matches ||
     (navigator as unknown as { standalone?: boolean }).standalone === true
@@ -520,63 +658,95 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   return out
 }
 
-async function subscribeToPush(): Promise<void> {
+function setNotifyStatus(text: string): void {
+  $('notifyStatus').textContent = text
+}
+
+async function registerPush(): Promise<void> {
+  if (!state) throw new Error('not paired')
+  const registration = await navigator.serviceWorker.register('sw.js', { scope: './' })
+  const vapid = await api<{ publicKey: string }>('/v1/vapid', {}, { auth: false })
+  const key = base64UrlToBytes(vapid.publicKey)
+  let subscription = await registration.pushManager.getSubscription()
+  if (subscription) {
+    // A subscription created with another server key cannot be reused.
+    const existing = subscription.options?.applicationServerKey
+    const sameKey =
+      existing !== null &&
+      existing !== undefined &&
+      new Uint8Array(existing).length === key.length &&
+      new Uint8Array(existing).every((byte, index) => byte === key[index])
+    if (!sameKey) {
+      await subscription.unsubscribe().catch(() => {})
+      subscription = null
+    }
+  }
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: key,
+    })
+  }
+  const keys = subscription.toJSON().keys ?? {}
+  await api(`/v1/${encodeURIComponent(state.installId)}/push`, {
+    method: 'POST',
+    body: JSON.stringify({
+      subscription: { endpoint: subscription.endpoint, keys: { p256dh: keys['p256dh'], auth: keys['auth'] } },
+    }),
+  })
+}
+
+async function enableNotifications(): Promise<void> {
   if (!state) return
-  const line = $('pollStatus')
   const support = pushSupport()
   if (support === 'unsupported' || support === 'needs-install') {
-    line.textContent = t('notificationsUnsupported')
+    setNotifyStatus(t('notificationsUnsupported'))
     return
   }
   if (support === 'denied') {
-    line.textContent = t('notificationsDenied')
+    setNotifyStatus(t('notificationsDenied'))
     return
   }
-  if (!window.confirm(t('allowNotifs', location.host))) return
-  const permission = await Notification.requestPermission()
-  if (permission !== 'granted') {
-    line.textContent = t('notificationsDenied')
-    return
-  }
+  setNotifyStatus(t('notificationsWorking'))
   try {
-    const registration = await navigator.serviceWorker.register('sw.js')
-    const vapid = await api<{ publicKey: string }>('/v1/vapid', {}, { auth: false })
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64UrlToBytes(vapid.publicKey),
-    })
-    const keys = subscription.toJSON().keys ?? {}
-    await api(`/v1/${encodeURIComponent(state.installId)}/push`, {
-      method: 'POST',
-      body: JSON.stringify({
-        subscription: { endpoint: subscription.endpoint, keys: { p256dh: keys['p256dh'], auth: keys['auth'] } },
-      }),
-    })
-    line.textContent = t('notificationsOn')
+    const permission = await Notification.requestPermission()
+    if (permission !== 'granted') {
+      setNotifyStatus(t('notificationsDenied'))
+      return
+    }
+    await registerPush()
     localStorage.setItem('openfox-relay-push', '1')
+    setNotifyStatus(t('notificationsOn'))
   } catch (error) {
-    line.textContent = t('error', error instanceof Error ? error.message : String(error))
+    setNotifyStatus(t('error', error instanceof Error ? error.message : String(error)))
   }
 }
 
+/** Re-register silently on every start: Safari may drop the subscription. */
 async function ensurePushSubscription(): Promise<void> {
   if (!state || pushSupport() !== 'ready' || Notification.permission !== 'granted') return
   try {
-    const registration = await navigator.serviceWorker.register('sw.js')
-    const subscription = await registration.pushManager.getSubscription()
-    if (!subscription) {
-      await subscribeToPush()
-      return
-    }
-    const keys = subscription.toJSON().keys ?? {}
-    await api(`/v1/${encodeURIComponent(state.installId)}/push`, {
-      method: 'POST',
-      body: JSON.stringify({
-        subscription: { endpoint: subscription.endpoint, keys: { p256dh: keys['p256dh'], auth: keys['auth'] } },
-      }),
-    })
+    await registerPush()
+    localStorage.setItem('openfox-relay-push', '1')
   } catch {
-    // best effort: the phone keeps polling without push
+    // the phone keeps polling without push
+  }
+}
+
+async function sendTestPush(): Promise<void> {
+  if (!state) return
+  setNotifyStatus(t('notificationsWorking'))
+  try {
+    const result = await api<{ ok: boolean; result: string; error?: string }>(
+      `/v1/${encodeURIComponent(state.installId)}/push/test`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    if (result.ok) setNotifyStatus(t('pushTestSent'))
+    else if (result.result === 'gone') setNotifyStatus(t('pushTestGone'))
+    else if (result.result === 'missing') setNotifyStatus(t('pushNotRegistered'))
+    else setNotifyStatus(t('pushTestFailed', result.error ?? 'unknown'))
+  } catch (error) {
+    setNotifyStatus(t('error', error instanceof Error ? error.message : String(error)))
   }
 }
 
@@ -585,21 +755,23 @@ function render(): void {
   const secure = window.isSecureContext && subtleAvailable()
   $('insecureNotice').style.display = secure ? 'none' : 'block'
   $('pairSection').style.display = secure && !paired ? 'block' : 'none'
-  $('feedSection').style.display = secure && paired ? 'block' : 'none'
-  if (paired && state) $('pairInfo').textContent = t('installLine', state.installId)
+  $('app').style.display = secure && paired ? 'block' : 'none'
+  if (!paired || !state) return
+  $('pairInfo').textContent = t('installLine', state.installId)
   const notifyButton = $<HTMLButtonElement>('notifyButton')
   const support = pushSupport()
   notifyButton.style.display = support === 'unsupported' ? 'none' : ''
-  if (support === 'needs-install') notifyButton.textContent = t('notificationsUnsupported')
-  else if (support === 'denied') notifyButton.textContent = t('notificationsBlocked')
-  else notifyButton.textContent = t('notifications')
-}
-
-function toggleChats(): void {
-  filter = $<HTMLInputElement>('showAll').checked ? 'all' : 'interactions'
-  for (const card of chats.values()) {
-    card.style.display = filter === 'all' ? '' : 'none'
+  if (support === 'needs-install') {
+    notifyButton.textContent = t('notificationsUnsupported')
+    notifyButton.disabled = true
+  } else if (support === 'denied') {
+    notifyButton.textContent = t('notificationsBlocked')
+    notifyButton.disabled = true
+  } else {
+    notifyButton.textContent = t('notifications')
   }
+  renderSessionList()
+  updateEmptyState()
 }
 
 function boot(): void {
@@ -612,11 +784,18 @@ function boot(): void {
   $<HTMLInputElement>('relayUrl').value = state?.baseUrl ?? location.origin
   $('pairButton').addEventListener('click', () => void pair())
   $('forgetButton').addEventListener('click', () => clearState())
-  $('showAll').addEventListener('change', toggleChats)
-  $('notifyButton').addEventListener('click', () => void subscribeToPush())
+  $('notifyButton').addEventListener('click', () => void enableNotifications())
+  $('testPushButton').addEventListener('click', () => void sendTestPush())
+  $('menuButton').addEventListener('click', openDrawer)
+  $('scrim').addEventListener('click', closeDrawer)
   window.addEventListener('unhandledrejection', (event) => {
-    note(t('error', event.reason instanceof Error ? event.reason.message : String(event.reason)))
+    toast(t('error', event.reason instanceof Error ? event.reason.message : String(event.reason)))
     event.preventDefault()
+  })
+  navigator.serviceWorker?.addEventListener('message', (event) => {
+    if ((event.data as { type?: string } | null)?.type === 'openfox-relay:refresh-push') {
+      void ensurePushSubscription()
+    }
   })
   void render()
   if (state && window.isSecureContext && subtleAvailable()) {

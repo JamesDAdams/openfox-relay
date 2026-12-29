@@ -2,6 +2,8 @@ self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 
+const ICON = 'icon-192.png'
+
 self.addEventListener('push', (event) => {
   let data = {}
   try {
@@ -19,8 +21,9 @@ self.addEventListener('push', (event) => {
       body,
       tag: 'openfox-relay',
       renotify: true,
-      icon: 'icon.svg',
-      badge: 'icon.svg',
+      // iOS will not render an SVG notification icon; use the PNG.
+      icon: ICON,
+      badge: ICON,
       data: { url: './' },
     }),
   )
@@ -39,5 +42,21 @@ self.addEventListener('notificationclick', (event) => {
       }
       await self.clients.openWindow(target)
     })(),
+  )
+})
+
+/**
+ * Safari rotates the push subscription on its own. Ask any open page to
+ * re-register it with the relay (the page holds the device token); if no page
+ * is open, the app fixes it on next launch (`ensurePushSubscription`).
+ */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) client.postMessage({ type: 'openfox-relay:refresh-push' })
+      })
+      .catch(() => {}),
   )
 })

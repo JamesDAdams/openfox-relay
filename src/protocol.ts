@@ -41,6 +41,12 @@ export type OutboundPayload =
       chunk: number
       chunks: number
     }
+  | {
+      kind: 'session'
+      sessionId: string
+      sessionTitle?: string
+      projectName?: string
+    }
   | { kind: 'resolved'; ref: string; status: string; sessionId?: string }
 
 export type InboundPayload =

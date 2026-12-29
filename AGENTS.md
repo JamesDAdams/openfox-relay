@@ -19,7 +19,11 @@ relay only stores ciphertext.
 - **Web Push (VAPID, wake-up notifications)** → `src/relay/push.ts` + `/v1/vapid` and
   `/v1/:installId/push` in `src/relay/server.ts`; service worker `src/pwa/sw.js`;
   subscription flow in `src/client/app.ts` (`subscribeToPush`, `ensurePushSubscription`).
-- **Phone UI** → `src/client/app.ts` (logic, strings) + `src/pwa/` (shell, CSS, manifest).
+- **Phone UI** → `src/client/app.ts` (logic, strings) + `src/pwa/` (shell, CSS, manifest,
+  service worker, PNG icons + JetBrains Mono font copied from the OpenFox web build).
+  OpenFox look: tokens in `src/pwa/styles.css` mirror `openfox/web/src/styles/theme.css`.
+  Layout: burger drawer (session list + settings) over a default page listing every
+  pending card, each tagged with its project chip (`projectName` from the payload).
 
 ## Invariants — do not break
 

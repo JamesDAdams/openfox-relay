@@ -277,6 +277,10 @@ export class RelayBridge {
     if (!this.identity) return
 
     switch (payload.event) {
+      case 'session.created': {
+        await this.pushSession(payload, settings)
+        return
+      }
       case 'user.question': {
         if (!settings.notifyOnQuestions) return
         await this.pushQuestion(payload, settings)
@@ -348,6 +352,25 @@ export class RelayBridge {
       sessionTitle: summary.title,
       ...(summary.projectName ? { projectName: summary.projectName } : {}),
     }
+  }
+
+  /** Announce a new conversation so the phone lists it before any prompt arrives. */
+  private async pushSession(payload: PluginHookPayload, settings: RelaySettings): Promise<void> {
+    const title =
+      typeof payload.data['title'] === 'string' && payload.data['title'].trim()
+        ? payload.data['title'].trim()
+        : 'Nouvelle conversation'
+    const summary = this.context.interactions?.getSessionSummary(payload.sessionId)
+    await this.push(
+      settings,
+      {
+        kind: 'session',
+        sessionId: payload.sessionId,
+        sessionTitle: summary?.title ?? title,
+        ...(summary?.projectName ? { projectName: summary.projectName } : {}),
+      },
+      'session',
+    )
   }
 
   private async pushQuestion(payload: PluginHookPayload, settings: RelaySettings): Promise<void> {

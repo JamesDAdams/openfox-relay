@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { newEnvelopeId, RelayStore } from './store.js'
-import { createPushNotifier, type PushNotifier } from './push.js'
+import { createPushNotifier, DEFAULT_VAPID_SUBJECT, type PushNotifier } from './push.js'
 
 export interface RelayServerOptions {
   store: RelayStore
@@ -101,6 +101,8 @@ function contentTypeFor(path: string): string {
   if (path.endsWith('.webmanifest')) return 'application/manifest+json'
   if (path.endsWith('.svg')) return 'image/svg+xml'
   if (path.endsWith('.png')) return 'image/png'
+  if (path.endsWith('.woff2')) return 'font/woff2'
+  if (path.endsWith('.ico')) return 'image/x-icon'
   return 'text/plain'
 }
 
@@ -142,13 +144,19 @@ export function createRelayServer(options: RelayServerOptions): Server {
   }
 
   /** Send a content-free wake-up push to the paired phone; drop dead subscriptions. */
-  async function notifyDevice(installId: string, kind: string): Promise<void> {
+  async function notifyDevice(installId: string): Promise<{ ok: boolean; result: string; error?: string }> {
     const subscription = store.getPushSubscription(installId)
-    if (!subscription) return
-    void kind
-    const result = await notifier.send(installId, subscription, options.vapidSubject ?? 'mailto:openfox-relay@localhost')
-    if (result === 'gone') store.clearPushSubscription(installId)
-    if (result === 'failed') log.warn('relay: push delivery failed')
+    if (!subscription) return { ok: false, result: 'missing' }
+    const outcome = await notifier.send(installId, subscription, options.vapidSubject ?? DEFAULT_VAPID_SUBJECT)
+    if (outcome.result === 'gone') store.clearPushSubscription(installId)
+    if (outcome.result === 'failed') {
+      log.warn(`relay: push delivery failed (${outcome.status ?? '?'}): ${outcome.error ?? 'unknown'}`)
+    }
+    return {
+      ok: outcome.ok,
+      result: outcome.result,
+      ...(outcome.error ? { error: outcome.error } : {}),
+    }
   }
 
   async function handleApi(segments: string[], req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -225,6 +233,12 @@ export function createRelayServer(options: RelayServerOptions): Server {
       return json(res, 200, { ok: true })
     }
 
+    if (segments[2] === 'push' && segments[3] === 'test') {
+      if (method !== 'POST') return json(res, 405, { error: 'method not allowed' })
+      if (auth.role !== 'device') return json(res, 403, { error: 'device token required' })
+      return json(res, 200, await notifyDevice(installId))
+    }
+
     if (segments[2] === 'push') {
       if (auth.role !== 'device') return json(res, 403, { error: 'device token required' })
       if (method === 'POST') {
@@ -274,7 +288,7 @@ export function createRelayServer(options: RelayServerOptions): Server {
       }
       if (!store.push(box, installId, envelope)) return json(res, 404, { error: 'unknown installation' })
       if (box === 'outbox' && auth.role === 'plugin') {
-        await notifyDevice(installId, envelope.kind)
+        await notifyDevice(installId)
       }
       return json(res, 200, { id: envelope.id })
     }

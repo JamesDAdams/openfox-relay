@@ -11,6 +11,7 @@ export type * from './types.js'
 let activeBridge: RelayBridge | null = null
 
 const HOOK_EVENTS: PluginHookEvent[] = [
+  'session.created',
   'user.question',
   'user.question.resolved',
   'user.confirmation',

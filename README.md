@@ -40,7 +40,7 @@ node dist/relay/server.js --port 8787 --host 127.0.0.1 --data ./relay-data.json
 
 Relay flags: `--port` (env `OPENFOX_RELAY_PORT`), `--host` (`OPENFOX_RELAY_HOST`),
 `--data` (`OPENFOX_RELAY_DATA`), `--public` (directory served as the PWA),
-`--vapid-subject` (`OPENFOX_RELAY_VAPID_SUBJECT`, default `mailto:openfox-relay@localhost`).
+`--vapid-subject` (`OPENFOX_RELAY_VAPID_SUBJECT`, default `mailto:openfox-relay@openfox.jamestech.fr`).
 
 ## Docker
 
@@ -74,14 +74,14 @@ services can reach you if they need to (e.g. `mailto:you@example.com`).
 
 ## Layout
 
-| Path | Role |
-|---|---|
-| `src/crypto.ts` | Shared WebCrypto primitives (X25519 + HKDF-SHA256 + AES-256-GCM) used by both sides |
-| `src/protocol.ts` | Payload shapes + `RelayEnvelope` exchanged through the relay |
-| `src/plugin/` | The OpenFox v2 plugin (hooks, settings, UI panel, RPCs, polling bridge) |
-| `src/relay/` | The relay server (`node:http` only) + store |
-| `src/client/` | The phone web app (ES module bundled to `dist/pwa/app.js`) |
-| `src/pwa/` | Static shell: HTML, CSS, manifest, icon |
+| Path              | Role                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------- |
+| `src/crypto.ts`   | Shared WebCrypto primitives (X25519 + HKDF-SHA256 + AES-256-GCM) used by both sides |
+| `src/protocol.ts` | Payload shapes + `RelayEnvelope` exchanged through the relay                        |
+| `src/plugin/`     | The OpenFox v2 plugin (hooks, settings, UI panel, RPCs, polling bridge)             |
+| `src/relay/`      | The relay server (`node:http` only) + store                                         |
+| `src/client/`     | The phone web app (ES module bundled to `dist/pwa/app.js`)                          |
+| `src/pwa/`        | Static shell: HTML, CSS, manifest, icon                                             |
 
 ## Security model
 
@@ -105,21 +105,40 @@ while the phone is locked:
 
 - The relay owns a **VAPID** key pair (generated on first start, persisted in the store)
   and exposes the public half at `GET /v1/vapid`.
-- In the phone app, tap **Enable notifications**. It registers `src/pwa/sw.js`, asks the
-  browser for permission, subscribes, and POSTs the subscription to
-  `POST /v1/:installId/push` (device token required). `DELETE` the same route to forget
-  it.
+- In the phone app, open the **burger menu** (top-left) and tap **Enable notifications**.
+  It registers `src/pwa/sw.js`, asks the browser for permission, subscribes, and POSTs the
+  subscription to `POST /v1/:installId/push` (device token required). `DELETE` the same
+  route to forget it. The menu also has **Send test notification**, which pushes on
+  demand and shows the real failure reason (e.g. Apple `403 BadJwtToken`).
 - Whenever the plugin writes to the outbox, the relay sends a **content-free wake-up
   push** (`{type:'openfox-relay', installId}`). Nothing sensitive goes through FCM/APNs:
   the notification says "Nouvelle demande en attente", and the app decrypts the real
   payload from the relay when it opens.
-- The relay drops a subscription automatically when the push service answers 404/410.
+- The relay drops a subscription automatically when the push service answers 404/410;
+  `sw.js` re-registers the subscription on `pushsubscriptionchange` (Safari rotates it),
+  and the app refreshes it on every launch.
+- **VAPID subject**: Apple's push service rejects a localhost-based subject with
+  `403 BadJwtToken`, so the default is a real address. Override it with
+  `OPENFOX_RELAY_VAPID_SUBJECT` if you prefer your own.
 
 **Platform constraints**: Web Push works on **Android Chrome** and on **iOS 16.4+ only
 when the app is added to the home screen** (not in a Safari tab — the app tells you this).
-Without push — or while no push subscription is registered — the phone falls back to
+The icon uses the PNG (`icon-192.png`) because iOS will not render an SVG notification
+icon. Without push — or while no push subscription is registered — the phone falls back to
 polling the relay every 3 seconds while the page is open, and the plugin panel warns when
 the device has not polled for 2+ minutes.
+
+## Phone UI
+
+- **Burger menu** (top-left): the conversation list (all conversations + one entry per
+  OpenFox session, with its project chip and pending count), plus Settings — enable
+  notifications, send a test notification, erase this phone, installation id and relay
+  status.
+- **Default page**: every pending request from all conversations, newest first. Each card
+  shows its kind, the **project** it comes from and the session title.
+- Conversation mode is configured on the OpenFox side (plugin setting "Forwarding mode");
+  the phone always shows questions, confirmations and workflow steps, and assistant text
+  when the plugin forwards it.
 
 ## Limitations
 

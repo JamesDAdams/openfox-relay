@@ -206,6 +206,50 @@ describe('RelayBridge', () => {
     await relay.close()
   })
 
+  it('announces a new conversation so the phone lists it in the drawer', async () => {
+    const relay = await startRelay()
+    const mock = createMockContext()
+    const bridge = new RelayBridge(mock.context)
+    mock.setSettings({ relayUrl: relay.base, mode: 'interactions' })
+    await bridge.register()
+    const identity = bridge.getIdentity()!
+    const created = await bridge.newPairCode()
+    const device = await generateKeyPair()
+    await fetch(`${relay.base}/v1/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ installId: identity.installId, code: created.code, devicePublicKey: device.publicKey }),
+    })
+
+    await bridge.handleHook({
+      event: 'session.created',
+      sessionId: 'sess-new',
+      timestamp: new Date().toISOString(),
+      data: { title: 'Ma nouvelle conversation' },
+    })
+
+    const listed = (await (
+      await fetch(`${relay.base}/v1/${identity.installId}/outbox`, {
+        headers: { authorization: `Bearer ${identity.token}` },
+      })
+    ).json()) as { items: Array<{ id: string; kind: string; epk: string; iv: string; ct: string }> }
+    expect(listed.items).toHaveLength(1)
+    const envelope = listed.items[0]!
+    expect(envelope.kind).toBe('session')
+    expect(JSON.stringify(envelope)).not.toContain('Ma nouvelle conversation')
+    const plain = JSON.parse(
+      await decrypt(device, envelope, messageAad(identity.installId, 'p2d', envelope.id)),
+    ) as { kind: string; sessionId: string; sessionTitle: string }
+    expect(plain).toMatchObject({
+      kind: 'session',
+      sessionId: 'sess-new',
+      sessionTitle: 'Session title',
+      projectName: 'MyApp',
+    })
+    bridge.stop()
+    await relay.close()
+  })
+
   it('forwards full conversations only in conversation mode', async () => {
     const relay = await startRelay()
     const mock = createMockContext()

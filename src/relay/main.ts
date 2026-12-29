@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { createRelayServer } from './server.js'
+import { DEFAULT_VAPID_SUBJECT } from './push.js'
 import { RelayStore } from './store.js'
 
 const args = process.argv.slice(2)
@@ -15,7 +16,7 @@ const dataFile = argValue('--data', process.env['OPENFOX_RELAY_DATA'] ?? join(pr
 const publicDir = argValue('--public', fileURLToPath(new URL('../pwa', import.meta.url)))
 const vapidSubject = argValue(
   '--vapid-subject',
-  process.env['OPENFOX_RELAY_VAPID_SUBJECT'] ?? 'mailto:openfox-relay@localhost',
+  process.env['OPENFOX_RELAY_VAPID_SUBJECT'] ?? DEFAULT_VAPID_SUBJECT,
 )
 
 const store = new RelayStore({ dataFile })
